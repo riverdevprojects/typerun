@@ -2,36 +2,43 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#f8f8f5"><meta name="description" content="Type a story or a stream of common words. Each keystroke carries a little orange runner.">
+  <meta name="theme-color" content="#f8f8f5"><meta name="description" content="Type a daily fable, a story or a stream of common words. Each keystroke carries a little orange runner.">
   <title>Typerun — a story under your feet</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='34' cy='12' r='8' fill='none' stroke='%23ed722e' stroke-width='5'/%3E%3Cpath d='M34 22L29 39L17 54M29 39L45 54M32 29L17 35M32 29L45 25' fill='none' stroke='%23ed722e' stroke-linecap='round' stroke-width='5'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='34' cy='12' r='8' fill='none' stroke='%23ed722e' stroke-width='5'/%3E%3Cpath d='M34 22L29 39L17 54M29 39L45 54M32 29L17 35M32 29L45 25' fill='none' stroke='%23ed722e' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div class="shell" id="page">
-  <header><span class="brand">type<span>run</span></span><button id="settings" aria-haspopup="dialog" aria-controls="menu">Settings <kbd>Esc</kbd></button></header>
+  <header><span class="brand">type<span>run</span></span><div class="header-actions"><button id="daily" aria-pressed="false">Daily Story</button><button id="settings" aria-haspopup="dialog" aria-controls="menu">Settings <kbd>Esc</kbd></button></div></header>
   <main><section aria-labelledby="story-title">
     <div class="meta"><span id="story-number">Story 01</span><h1 id="story-title">The door in the woods</h1><span id="state-label">Ready</span></div>
+    <div id="daily-info" hidden><p>One fable · Punctuation required · Capitalization optional · No falls</p><p>Aesop, translated by George Fyler Townsend · lightly adapted · <a href="https://www.gutenberg.org/ebooks/21" target="_blank" rel="noopener noreferrer">Project Gutenberg</a></p></div>
     <div id="canvas-wrap"><canvas id="stage" aria-label="An orange runner follows the underlined word."></canvas><p class="sr" id="story-text"></p></div>
-    <div class="dock"><label for="typing">Next word</label><span class="sr" id="target" role="status" aria-atomic="true"></span>
+    <div class="dock" id="dock"><label for="typing">Next word</label><span class="sr" id="target" role="status" aria-atomic="true"></span>
       <input id="typing" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="target direction" placeholder="the">
       <p id="direction">Type the underlined word. Space or Enter submits it. Tab restarts the session.</p><p id="feedback" role="status"></p>
     </div>
+    <div class="dock" id="result" role="region" aria-labelledby="result-heading" hidden>
+      <h2 id="result-heading" tabindex="-1" aria-describedby="result-story result-speed result-best"></h2>
+      <p id="result-story"></p><p id="result-speed"></p><p id="result-best"></p>
+      <div class="result-actions"><button id="copy-result">Copy result</button><button id="play-again">Play again</button></div>
+      <p id="copy-status" role="status"></p><textarea id="share-text" readonly rows="5" aria-label="Result to copy" hidden></textarea>
+    </div>
   </section>
-  <dl><div><dt>WPM</dt><dd id="wpm">0</dd></div><div><dt id="accuracy-label">Story accuracy</dt><dd id="accuracy">100%</dd></div><div><dt>Words traveled</dt><dd id="distance">0</dd></div></dl>
+  <dl id="live-stats"><div><dt>WPM</dt><dd id="wpm">0</dd></div><div><dt id="accuracy-label">Story accuracy</dt><dd id="accuracy">100%</dd></div><div><dt>Words traveled</dt><dd id="distance">0</dd></div></dl>
   <footer><span id="accuracy-grace"></span><span id="session-note"></span></footer></main>
 </div>
 <dialog id="menu" aria-labelledby="dialog-title" aria-modal="true">
   <h2 id="dialog-title">Settings</h2>
   <div id="settings-view"><p class="subtitle">Game paused</p><button id="resume">Resume game</button>
-    <fieldset aria-describedby="game-note"><legend>Game</legend><div class="choices"><label><input type="radio" name="game" id="story-mode" checked> Story</label><label><input type="radio" name="game" id="words-mode"> Words</label></div><p id="game-note">Changing the game restarts this session.</p></fieldset>
+    <fieldset aria-describedby="game-note"><legend>Game</legend><div class="choices"><label><input type="radio" name="game" id="story-mode" checked> Story</label><label><input type="radio" name="game" id="words-mode"> Words</label><a id="daily-mode" href="?mode=daily">Daily</a></div><p id="game-note">Changing the game restarts this session. Daily is one fable with punctuation required, capitalization optional and no falls.</p></fieldset>
     <fieldset aria-describedby="rule-note"><legend>Fall rule</legend><div class="choices"><label><input type="radio" name="rule" id="floor-mode" checked> Minimum accuracy</label><label><input type="radio" name="rule" id="streak-mode"> Consecutive mistakes</label></div><p id="rule-note">Changing the fall rule restarts this session.</p></fieldset>
     <div class="threshold"><label for="minimum-accuracy" id="minimum-label">Minimum story accuracy</label><output id="minimum-accuracy-value" for="minimum-accuracy">85%</output></div>
     <input id="minimum-accuracy" type="range" min="0" max="100" step="1" value="85" aria-describedby="rule-detail threshold-warning"><p id="rule-detail"></p><p id="threshold-warning" role="status"></p>
     <label class="sound"><input type="checkbox" role="switch" id="sound"> Sound <span id="sound-value" aria-hidden="true">Off</span></label>
     <div class="actions"><button id="help">How to play</button><button id="restart">Restart session…</button></div>
   </div>
-  <div id="help-view" hidden><p>In Story, follow eight stories in order. Capitals are flexible; include punctuation. Words deals 50 lowercase words at a time from Monkeytype’s English 200, without punctuation. Finish either line to advance without a fall.</p><p>Type one word, then press Space or Enter. Backspace corrects it before submission. During play, Tab restarts the session immediately. A matching prefix moves the runner; a wrong submission can trip him.</p><p>Minimum accuracy gives you five active seconds from your first keystroke on each line. After that, even a partial word below the minimum causes a fall. The exact minimum is safe. At 100% there’s no grace; at 0% there are no accuracy falls.</p><p>Consecutive mistakes counts submissions instead. Three wrong in a row cause a fall. A correct word or a new line clears the count.</p><p>Type again at landing to get up faster. Only correct submissions count toward WPM. Pause and airborne time don’t count. After ten correct words your speed can set a local best.</p><button id="back">Back to settings</button></div>
+  <div id="help-view" hidden><p>In Story, follow eight stories in order. Capitals are flexible; include punctuation. Words deals 50 lowercase words at a time from Monkeytype’s English 200, without punctuation. Finish either line to advance without a fall.</p><p>Daily Story gives everyone one fable per UTC date. Include punctuation; capitals are optional. Mistakes trip the runner but never cause a fall. Finish to record your accuracy, then WPM. Replay as often as you like; each date counts once toward your streak.</p><p>Type one word, then press Space or Enter. Backspace corrects it before submission. During play, Tab restarts the session immediately. In Daily, this shortcut works only in the typing field. A matching prefix moves the runner; a wrong submission can trip him.</p><p>In practice, minimum accuracy gives you five active seconds from your first keystroke on each line. After that, even a partial word below the minimum causes a fall. The exact minimum is safe. At 100% there’s no grace; at 0% there are no accuracy falls.</p><p>Consecutive mistakes counts submissions instead. Three wrong in a row cause a fall. A correct word or a new line clears the count.</p><p>Type again at landing to get up faster. Only correct submissions count toward WPM. Pause and airborne time don’t count. After ten correct practice words your speed can set a local best.</p><button id="back">Back to settings</button></div>
   <div id="confirm-view" hidden><p id="loss"></p><div class="actions"><button id="cancel">Cancel</button><button id="confirm">Restart session</button></div></div>
 </dialog>
 <script type="module" src="game.js"></script></body></html>
