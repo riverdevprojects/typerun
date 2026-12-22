@@ -28,6 +28,7 @@ let started=false,audio=null,particles=[],storyComplete=false,lastStats=0,mismat
 let runWeight=0,motionTime=0,renderedPose=idlePose(0),transitionPose=renderedPose;
 let pace=0,gaitMix=0,recoverySpeed=1,storyElapsed=0,storyStarted=false,wrongStreak=0,clockTime=null;
 let dirty=true,view='settings',pending=null,alreadyPaused=false,resumeStatus='Ready';
+let ranked=null,runInstance=0;
 const unit=()=>gameMode==='words'?'batch':'story';
 const focusTyping=()=>input.focus({preventScroll:true});
 function text(id,value){const el=$(id);if(el&&String(el.textContent)!==String(value))el.textContent=value;}
@@ -138,12 +139,13 @@ function finishDaily(){
   text('result-best',`Best for ${challenge.date}: ${bestText(challenge.date)}${storageFailed?' · Storage unavailable; kept for this page only.':''}`);
   $('canvas-wrap').hidden=true;$('dock').hidden=true;$('result').hidden=false;$('live-stats').hidden=true;
   stats();tone(660,.2,'sine',.04);$('result-heading').focus();
+  ranked?.finish(runInstance,challenge.date);
 }
 async function copyResult(){
   const run=latest;if(!run)return;
   const href=globalThis.location?.href;
   if(!href)return;
-  const value=dailyShare(run.challenge,run.result,run.streak,href);
+  const value=dailyShare(run.challenge,run.result,run.streak,ranked?.shareURL()??href);
   try{
     if(!globalThis.isSecureContext||!globalThis.navigator?.clipboard?.writeText)throw new Error('Clipboard unavailable');
     await globalThis.navigator.clipboard.writeText(value);
@@ -189,6 +191,7 @@ function commit(){
   syncClock();if(paused||!canType()||checkAccuracy())return;
   if(!typed.length){feedback('Type the next word first.','warn');return;}
   hurryRecovery();start();const word=expected(),result=classifyWord(typed,word);scoreWord(typed,word);
+  if(isDaily())ranked?.capture(runInstance,typed);
   typed='';input.value='';mismatch=false;
   if(result==='correct'){correctWords++;wrongStreak=0;}
   else if(!isDaily()&&streakMode&&++wrongStreak>=MISTAKE_LIMIT){failStory('Three wrong words in a row.');return;}
@@ -219,6 +222,7 @@ function landTransition(){
 }
 function finishRecovery(){mode='playing';animationTime=0;storyComplete=false;recoverySpeed=1;status('Running');}
 function reset(){
+  runInstance++;ranked?.reset();
   syncClock();lastTime=null;correctWords=0;wrongStreak=0;level=0;wordIndex=0;typed='';mode='ready';started=false;
   wordsTraveled=0;falls=0;correctChars=0;attemptedChars=0;elapsed=0;storyElapsed=0;storyStarted=false;
   cameraX=0;cameraY=0;runnerX=95;runnerY=floorY;targetX=95;gait=0;velocity=0;particles=[];animationTime=0;storyComplete=false;mismatch=false;
@@ -312,7 +316,7 @@ function showView(next,title,initial){
   if(dialog.open)$(initial).focus();
 }
 function openMenu(){
-  if(dialog.open)return;
+  if(dialog.open||ranked?.isOpen())return;
   alreadyPaused=paused;setPause(true);controls();showView('settings','Settings','resume');
   dialog.showModal();$('page').inert=true;$('resume').focus();
 }
@@ -348,6 +352,7 @@ function back(){
   const invoker=pending?.invoker||'help';pending=null;showView('settings','Settings',invoker);
 }
 function menuKey(e){
+  if(ranked?.handlesKey(e))return;
   if(e.key==='Escape'){if(e.isComposing)return;e.preventDefault();if(!e.repeat){if(dialog.open)back();else openMenu();}return;}
   if(!dialog.open){
     if(mode!=='complete'&&(!isDaily()||document.activeElement===input)&&e.key==='Tab'&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing){
@@ -391,3 +396,22 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&started&&m
 const viewport=globalThis.visualViewport;
 if(viewport){const fit=()=>document.documentElement.style.setProperty('--viewport',`${viewport.height}px`);fit();viewport.addEventListener('resize',fit);}
 size();reset();new ResizeObserver(size).observe(canvas);document.fonts.ready.then(size);requestAnimationFrame(frame);
+
+// Optional staging integration. The game never waits for configuration or Auth.
+if(document.head&&globalThis.location?.href){
+  import('./ranked-config.js').then(async({default:config})=>{
+    if(!config?.url||!config?.anonKey)return;
+    const {mountRanked}=await import('./ranked.js');
+    ranked=mountRanked(config,{
+      snapshot:()=>({instance:runInstance,game:gameMode,mode,paused,menu:dialog.open,
+        safe:(!started&&!typed&&wordIndex===0&&mode==='ready')||mode==='complete'}),
+      pause:()=>setPause(true),
+      resume:()=>setPause(false),
+      begin:day=>{
+        if(!paused||dialog.open||day!==dailyChallenge(Date.now()).date)return null;
+        apply('game','daily');
+        return challenge.date===day?runInstance:null;
+      }
+    });
+  }).catch(()=>{});
+}

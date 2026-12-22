@@ -9,10 +9,11 @@
 </head>
 <body>
 <div class="shell" id="page">
-  <header><span class="brand">type<span>run</span></span><div class="header-actions"><button id="daily" aria-pressed="false">Daily Story</button><button id="settings" aria-haspopup="dialog" aria-controls="menu">Settings <kbd>Esc</kbd></button></div></header>
+  <header><span class="brand">type<span>run</span></span><div class="header-actions"><button id="daily" aria-pressed="false">Daily Story</button><button id="leaderboard" aria-haspopup="dialog" aria-controls="ranked-board" hidden>Leaderboard</button><a id="ranked-external" target="_blank" rel="noopener noreferrer" hidden>Leaderboard<span class="sr"> (opens game in a new tab)</span></a><button id="settings" aria-haspopup="dialog" aria-controls="menu">Settings <kbd>Esc</kbd></button></div></header>
   <main><section aria-labelledby="story-title">
     <div class="meta"><span id="story-number">Story 01</span><h1 id="story-title">The door in the woods</h1><span id="state-label">Ready</span></div>
     <div id="daily-info" hidden><p>One fable · Punctuation required · Capitalization optional · No falls</p><p>Aesop, translated by George Fyler Townsend · lightly adapted · <a href="https://www.gutenberg.org/ebooks/21" target="_blank" rel="noopener noreferrer">Project Gutenberg</a></p></div>
+    <p id="ranked-run-status" role="status" aria-atomic="true" hidden></p>
     <div id="canvas-wrap"><canvas id="stage" aria-label="An orange runner follows the underlined word."></canvas><p class="sr" id="story-text"></p></div>
     <div class="dock" id="dock"><label for="typing">Next word</label><span class="sr" id="target" role="status" aria-atomic="true"></span>
       <input id="typing" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="target direction" placeholder="the">
@@ -21,6 +22,7 @@
     <div class="dock" id="result" role="region" aria-labelledby="result-heading" hidden>
       <h2 id="result-heading" tabindex="-1" aria-describedby="result-story result-speed result-best"></h2>
       <p id="result-story"></p><p id="result-speed"></p><p id="result-best"></p>
+      <p id="ranked-result" role="status" aria-atomic="true" hidden></p>
       <div class="result-actions"><button id="copy-result">Copy result</button><button id="play-again">Play again</button></div>
       <p id="copy-status" role="status"></p><textarea id="share-text" readonly rows="5" aria-label="Result to copy" hidden></textarea>
     </div>
@@ -40,5 +42,40 @@
   </div>
   <div id="help-view" hidden><p>In Story, follow eight stories in order. Capitals are flexible; include punctuation. Words deals 50 lowercase words at a time from Monkeytype’s English 200, without punctuation. Finish either line to advance without a fall.</p><p>Daily Story gives everyone one fable per UTC date. Include punctuation; capitals are optional. Mistakes trip the runner but never cause a fall. Finish to record your accuracy, then WPM. Replay as often as you like; each date counts once toward your streak.</p><p>Type one word, then press Space or Enter. Backspace corrects it before submission. During play, Tab restarts the session immediately. In Daily, this shortcut works only in the typing field. A matching prefix moves the runner; a wrong submission can trip him.</p><p>In practice, minimum accuracy gives you five active seconds from your first keystroke on each line. After that, even a partial word below the minimum causes a fall. The exact minimum is safe. At 100% there’s no grace; at 0% there are no accuracy falls.</p><p>Consecutive mistakes counts submissions instead. Three wrong in a row cause a fall. A correct word or a new line clears the count.</p><p>Type again at landing to get up faster. Only correct submissions count toward WPM. Pause and airborne time don’t count. After ten correct practice words your speed can set a local best.</p><button id="back">Back to settings</button></div>
   <div id="confirm-view" hidden><p id="loss"></p><div class="actions"><button id="cancel">Cancel</button><button id="confirm">Restart session</button></div></div>
+</dialog>
+<dialog id="ranked-board" aria-labelledby="ranked-title" aria-modal="true">
+  <div class="ranked-heading"><h2 id="ranked-title">Leaderboard</h2><button id="ranked-close" autofocus>Close</button></div>
+  <section class="ranked-account" aria-labelledby="ranked-account-title">
+    <h3 id="ranked-account-title">Players</h3>
+    <p id="ranked-account-status" role="status" aria-atomic="true"></p>
+    <p id="ranked-consent">Joining makes your generated alias and ranked results public. Leaving hides them from all years without deleting them. Local scores and streaks stay on this device.</p>
+    <div class="ranked-actions">
+      <button id="ranked-login" hidden>Sign in or sign up with Google</button>
+      <button id="ranked-join" aria-describedby="ranked-consent" hidden>Join leaderboard</button>
+      <button id="ranked-leave" aria-describedby="ranked-consent" hidden>Leave leaderboard</button>
+      <button id="ranked-logout" hidden>Sign out</button>
+      <button id="ranked-recheck" hidden>Check account again</button>
+    </div>
+    <p id="ranked-progress"></p>
+    <button id="ranked-start" aria-describedby="ranked-rules ranked-progress" hidden>Start ranked Daily Story</button>
+    <p id="ranked-action-status" role="status" aria-atomic="true"></p>
+    <details class="ranked-details">
+      <summary>Ranked runs, timing and fair play</summary>
+      <p id="ranked-rules">Only runs started here count. When you finish, your submitted words go to the server for scoring. Ranked WPM includes pauses and time away; local WPM uses active time. Local results cannot be uploaded. This is a friendly competition, not a cheat-proof contest.</p>
+    </details>
+  </section>
+  <div class="ranked-season">
+    <label for="ranked-year">Year (UTC)</label><select id="ranked-year" disabled></select>
+    <button id="ranked-refresh">Refresh</button>
+  </div>
+  <p class="ranked-order">Daily Story · Top 100 by days played, then average accuracy and WPM. Each day counts your best accuracy, with WPM breaking ties.</p>
+  <p id="ranked-board-status" role="status" aria-atomic="true"></p>
+  <div id="ranked-table-wrap" role="region" aria-label="Annual Daily Story results" tabindex="0" hidden>
+    <table id="ranked-table">
+      <caption class="sr" id="ranked-caption">Annual Daily Story leaderboard</caption>
+      <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Days</th><th scope="col">Avg. accuracy</th><th scope="col">Avg. WPM</th></tr></thead>
+      <tbody id="ranked-rows"></tbody>
+    </table>
+  </div>
 </dialog>
 <script type="module" src="game.js"></script></body></html>
