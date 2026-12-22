@@ -1,4 +1,4 @@
-import { STORIES, generateBatch, classifyWord, matchingPrefix, layoutWords } from './engine.js';
+import { STORIES, generateBatch, classifyWord, matchingPrefix, layoutWords, normalizeDailyPunctuation, dailyChallenge, dailyLabel, dailyAccuracy, dailyRecords, recordDaily, dailyStreak, dailyShare } from './engine.js';
 import {idlePose,walkPose,runPose,runningBlend,strideLength,blendPose,tripPose,fallPose,landPose,risePose,drawFigure,advanceTravel} from './motion.js';
 
 const $=id=>document.getElementById(id);
@@ -6,9 +6,9 @@ const canvas=$('stage'), ctx=canvas.getContext('2d'), input=$('typing'), dialog=
 const orange='#ed722e',accent='#a64216',ink='#26312b',muted='#56665b',error='#973b2d';
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const phone=matchMedia('(max-width: 650px)');
-const keys={best:'typerun-best-v2',rule:'typerun-consecutive-mistakes',minimum:'typerun-minimum-accuracy',game:'typerun-game-mode',sound:'typerun-sound'};
+const keys={best:'typerun-best-v2',rule:'typerun-consecutive-mistakes',minimum:'typerun-minimum-accuracy',game:'typerun-game-mode',sound:'typerun-sound',daily:'typerun-daily-v1'};
 function read(key){try{return localStorage.getItem(keys[key]);}catch{return null;}}
-function save(key,value){try{localStorage.setItem(keys[key],String(value));}catch{}}
+function save(key,value){try{localStorage.setItem(keys[key],String(value));return true;}catch{return false;}}
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const mix=(a,b,t)=>a+(b-a)*t, ease=(rate,dt)=>1-Math.exp(-rate*dt);
 const GRACE_SECONDS=5,MISTAKE_LIMIT=3,GAP=19,LEVEL_HEIGHT=365;
@@ -16,6 +16,9 @@ const savedBest=Number(read('best')),savedMin=read('minimum');
 let best=Number.isFinite(savedBest)?Math.max(savedBest,0):0;
 let minimumAccuracy=savedMin!==null&&Number.isFinite(Number(savedMin))?clamp(Math.round(Number(savedMin)),0,100):85;
 let gameMode=read('game')==='words'?'words':'story',streakMode=read('rule')==='true',soundEnabled=read('sound')==='true';
+if(globalThis.location?.search&&typeof URLSearchParams!=='undefined'&&new URLSearchParams(globalThis.location.search).get('mode')==='daily')gameMode='daily';
+const isDaily=()=>gameMode==='daily';
+let challenge=null,records=dailyRecords(read('daily')),latest=null,storageFailed=false;
 let width=1000,height=326,fontSize=29,charWidth=17.4,floorY=163;
 let cameraX=0,cameraY=0,gait=0,velocity=0,lastTime=null;
 let levels=[],level=0,wordIndex=0,typed='',mode='ready',paused=false;
@@ -27,7 +30,7 @@ let pace=0,gaitMix=0,recoverySpeed=1,storyElapsed=0,storyStarted=false,wrongStre
 let dirty=true,view='settings',pending=null,alreadyPaused=false,resumeStatus='Ready';
 const unit=()=>gameMode==='words'?'batch':'story';
 const focusTyping=()=>input.focus({preventScroll:true});
-function text(id,value){const el=$(id);if(String(el.textContent)!==String(value))el.textContent=value;}
+function text(id,value){const el=$(id);if(el&&String(el.textContent)!==String(value))el.textContent=value;}
 function status(value){text('state-label',value);}
 function feedback(value='',kind=''){text('feedback',value);if($('feedback').className!==kind)$('feedback').className=kind;}
 function font(){ctx.font=`${fontSize}px "Space Mono", Consolas, monospace`;}
@@ -40,18 +43,22 @@ function keepTargetVisible(){
   cameraX=clamp(cameraX,leftBound,rightBound);
 }
 function size(){
-  const rect=canvas.getBoundingClientRect();width=rect.width;height=rect.height;
+  const rect=canvas.getBoundingClientRect();
+  if(!rect.width||!rect.height)return;
+  width=rect.width;height=rect.height;
   const ratio=Math.min(devicePixelRatio||1,2);
   canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);ctx.setTransform(ratio,0,0,ratio,0,0);
   fontSize=phone.matches||width<550?23:29;font();charWidth=ctx.measureText('m').width;
   const shift=Math.max(width<550?82:88,height*.49)-floorY;floorY+=shift;runnerY+=shift;
   levels.forEach(l=>l.words=layoutWords(l.story.text,w=>ctx.measureText(w).width,GAP));
   particles.forEach(p=>p.y+=shift);
-  if(mode==='falling')fallFrom+=shift;else targetX=wordX()+matchingPrefix(typed,expected())*charWidth;
+  if(mode==='falling')fallFrom+=shift;else if(mode==='complete'){
+    const last=current().words.at(-1);targetX=current().origin+last.x+last.width;
+  }else targetX=wordX()+matchingPrefix(typed,expected())*charWidth;
   keepTargetVisible();dirty=true;
 }
 function makeLevel(n,origin=95,previous=''){
-  const story=gameMode==='story'?STORIES[n%STORIES.length]:{title:'Words',text:generateBatch(Math.random,previous).join(' ')};
+  const story=isDaily()?{title:challenge.title,text:challenge.text.trim().split(/\s+/).join(' ')}:gameMode==='story'?STORIES[n%STORIES.length]:{title:'Words',text:generateBatch(Math.random,previous).join(' ')};
   font();return {story,origin,words:layoutWords(story.text,w=>ctx.measureText(w).width,GAP)};
 }
 function current(){return levels[level];}
@@ -59,24 +66,27 @@ function expected(){return current()?.words[wordIndex]?.word||'';}
 function wordX(){return (current()?.origin??95)+(current()?.words[wordIndex]?.x||0);}
 function target(){input.placeholder=expected();text('target',`Next word: ${expected()}`);}
 function metadata(){
-  $('story-number').hidden=gameMode==='words';text('story-number',`Story ${String(level+1).padStart(2,'0')}`);
+  $('story-number').hidden=gameMode==='words';text('story-number',isDaily()?dailyLabel(challenge):`Story ${String(level+1).padStart(2,'0')}`);
   text('story-title',current().story.title);text('story-text',current().story.text);
   text('accuracy-label',gameMode==='words'?'Batch accuracy':'Story accuracy');target();
+  $('daily-info').hidden=!isDaily();$('daily').setAttribute('aria-pressed',String(isDaily()));
 }
 function storyAccuracy(){
   let correct=correctChars;const word=expected();
   for(let i=0;i<typed.length;i++)if(typed[i].toLowerCase()===word[i]?.toLowerCase())correct++;
   const attempted=attemptedChars+typed.length;return attempted?correct/attempted*100:100;
 }
-function unsafe(){return !streakMode&&canType()&&storyStarted&&(minimumAccuracy===100||storyElapsed+1e-9>=GRACE_SECONDS)&&storyAccuracy()+1e-9<minimumAccuracy;}
+function unsafe(){return !isDaily()&&!streakMode&&canType()&&storyStarted&&(minimumAccuracy===100||storyElapsed+1e-9>=GRACE_SECONDS)&&storyAccuracy()+1e-9<minimumAccuracy;}
 function controls(){
   $('story-mode').checked=gameMode==='story';$('words-mode').checked=gameMode==='words';
+  $('daily-mode').setAttribute('aria-current',isDaily()?'true':'false');
   $('floor-mode').checked=!streakMode;$('streak-mode').checked=streakMode;
+  $('floor-mode').disabled=isDaily();$('streak-mode').disabled=isDaily();
   $('sound').checked=soundEnabled;text('sound-value',soundEnabled?'On':'Off');
-  $('minimum-accuracy').disabled=streakMode;$('minimum-accuracy').value=minimumAccuracy;
+  $('minimum-accuracy').disabled=isDaily()||streakMode;$('minimum-accuracy').value=minimumAccuracy;
   $('minimum-accuracy').setAttribute('aria-valuetext',`${minimumAccuracy} percent`);
   text('minimum-label',`Minimum ${unit()} accuracy`);text('minimum-accuracy-value',`${minimumAccuracy}%`);
-  text('rule-detail',streakMode?`Three wrong submissions in a row cause a fall. A correct word or new ${unit()} clears the count.`:minimumAccuracy===0?'No accuracy-based falls.':minimumAccuracy===100?'No grace period. The first drop below 100% causes a fall.':`You have 5 active seconds from the first keystroke of each ${unit()}. After that, falling below the minimum causes a fall, even mid-word.`);
+  text('rule-detail',isDaily()?'Daily Story has no falls. Your practice settings are kept.':streakMode?`Three wrong submissions in a row cause a fall. A correct word or new ${unit()} clears the count.`:minimumAccuracy===0?'No accuracy-based falls.':minimumAccuracy===100?'No grace period. The first drop below 100% causes a fall.':`You have 5 active seconds from the first keystroke of each ${unit()}. After that, falling below the minimum causes a fall, even mid-word.`);
   text('threshold-warning',paused&&unsafe()?'Your current accuracy will cause a fall on resume.':'');
 }
 // Events and animation frames charge intervals to their previous owner.
@@ -87,15 +97,65 @@ function syncClock(){
 function failStory(message){feedback(message,'error');falls++;beginTransition(false);stats();}
 function checkAccuracy(){if(paused||!unsafe())return false;failStory(`Accuracy fell below ${minimumAccuracy}%.`);return true;}
 function setMinimumAccuracy(){
+  if(isDaily())return;
   syncClock();checkAccuracy();minimumAccuracy=clamp(Math.round(Number($('minimum-accuracy').value)||0),0,100);
   save('minimum',minimumAccuracy);controls();checkAccuracy();stats();
 }
+function speed(){return elapsed>0?Math.round(correctWords/(elapsed/60)):0;}
+function streakText(n){return `${n} ${n===1?'day':'days'}`;}
+function bestText(date){
+  const result=records[date];
+  return result?`${dailyAccuracy(result)} accuracy · ${result.wpm} WPM`:'Not completed yet';
+}
 function stats(){
-  const wpm=elapsed>0?Math.round(correctWords/(elapsed/60)):0;
+  const wpm=speed();
   text('wpm',wpm);text('accuracy',`${Math.floor(storyAccuracy()*10)/10}%`);text('distance',wordsTraveled);
+  if(isDaily()){
+    const today=new Date(Date.now()).toISOString().slice(0,10);
+    text('accuracy-grace',`Today’s best (${today} UTC): ${bestText(today)}`);
+    text('session-note',`Streak: ${streakText(dailyStreak(records,Date.now()))}`);
+    return;
+  }
   if(correctWords>=10&&Number.isFinite(wpm)&&wpm>best){best=wpm;save('best',best);}
   text('session-note',`${falls} ${falls===1?'fall':'falls'} · Local best: ${best} WPM`);
   text('accuracy-grace',streakMode?`Wrong words in a row: ${wrongStreak} of 3`:minimumAccuracy===100?'100% accuracy · no grace period':!minimumAccuracy?'No accuracy-based falls':!storyStarted?'Grace: 5s from the first keystroke':storyElapsed<GRACE_SECONDS?`Grace: ${(GRACE_SECONDS-storyElapsed).toFixed(1)}s left`:`Minimum accuracy: ${minimumAccuracy}%`);
+}
+function mergeRecords(){
+  for(const [date,result] of Object.entries(dailyRecords(read('daily'))))records=recordDaily(records,date,result);
+}
+function finishDaily(){
+  mode='complete';input.disabled=true;input.placeholder='';text('target','');status('Complete');feedback();
+  const last=current().words.at(-1);targetX=current().origin+last.x+last.width;
+  mergeRecords();
+  const result={correct:correctChars,attempted:attemptedChars,wpm:speed()};
+  const updated=recordDaily(records,challenge.date,result);
+  if(updated!==records){records=updated;storageFailed=!save('daily',JSON.stringify(records));}
+  const streak=dailyStreak(records,Date.now());
+  latest={challenge,result,streak};
+  text('result-heading',`${dailyAccuracy(result)} accuracy`);
+  text('result-story',`${dailyLabel(challenge)} — ${challenge.title}`);
+  text('result-speed',`Streak: ${streakText(streak)} · ${result.wpm} WPM`);
+  text('result-best',`Best for ${challenge.date}: ${bestText(challenge.date)}${storageFailed?' · Storage unavailable; kept for this page only.':''}`);
+  $('canvas-wrap').hidden=true;$('dock').hidden=true;$('result').hidden=false;$('live-stats').hidden=true;
+  stats();tone(660,.2,'sine',.04);$('result-heading').focus();
+}
+async function copyResult(){
+  const run=latest;if(!run)return;
+  const href=globalThis.location?.href;
+  if(!href)return;
+  const value=dailyShare(run.challenge,run.result,run.streak,href);
+  try{
+    if(!globalThis.isSecureContext||!globalThis.navigator?.clipboard?.writeText)throw new Error('Clipboard unavailable');
+    await globalThis.navigator.clipboard.writeText(value);
+    if(latest===run){text('copy-status','Result copied.');$('share-text').hidden=true;}
+  }catch{
+    if(latest!==run)return;
+    const field=$('share-text');field.value=value;field.hidden=false;
+    text('copy-status','Select and copy your result below.');field.focus();field.select?.();
+  }
+}
+function refreshReadyDaily(){
+  if(isDaily()&&!started&&mode==='ready'&&challenge.date!==new Date(Date.now()).toISOString().slice(0,10))reset();
 }
 function tone(frequency,duration=.08,type='sine',volume=.03){
   if(!soundEnabled)return;
@@ -111,7 +171,9 @@ function recovering(){return mode==='splat'||mode==='rise';}
 function hurryRecovery(){if(recovering())recoverySpeed=Math.min(5,recoverySpeed+1);}
 function onInput(){
   syncClock();checkAccuracy();if(paused||!canType()){input.value=typed;return;}
-  let value=input.value;const submitting=/\s/.test(value);
+  let value=input.value;refreshReadyDaily();
+  if(isDaily())value=normalizeDailyPunctuation(value);
+  const submitting=/\s/.test(value);
   if(submitting){const parts=value.trim().split(/\s+/);if(parts.length>1){input.value=typed;feedback('Enter one word at a time.','warn');return;}value=parts[0];}
   const growing=value.length>typed.length;typed=value.slice(0,Math.max(expected().length+14,25));input.value=typed;
   if(typed.length)start();const prefix=matchingPrefix(typed,expected());targetX=wordX()+prefix*charWidth;mismatch=prefix<typed.length;
@@ -129,9 +191,9 @@ function commit(){
   hurryRecovery();start();const word=expected(),result=classifyWord(typed,word);scoreWord(typed,word);
   typed='';input.value='';mismatch=false;
   if(result==='correct'){correctWords++;wrongStreak=0;}
-  else if(streakMode&&++wrongStreak>=MISTAKE_LIMIT){failStory('Three wrong words in a row.');return;}
+  else if(!isDaily()&&streakMode&&++wrongStreak>=MISTAKE_LIMIT){failStory('Three wrong words in a row.');return;}
   if(checkAccuracy())return;wordsTraveled++;wordIndex++;
-  if(wordIndex>=current().words.length){feedback();beginTransition(true);stats();return;}
+  if(wordIndex>=current().words.length){if(isDaily()){finishDaily();return;}feedback();beginTransition(true);stats();return;}
   targetX=wordX();target();
   if(result!=='correct'){
     if(!recovering()){transitionPose=renderedPose;mode='stumble';animationTime=0;}
@@ -161,6 +223,17 @@ function reset(){
   wordsTraveled=0;falls=0;correctChars=0;attemptedChars=0;elapsed=0;storyElapsed=0;storyStarted=false;
   cameraX=0;cameraY=0;runnerX=95;runnerY=floorY;targetX=95;gait=0;velocity=0;particles=[];animationTime=0;storyComplete=false;mismatch=false;
   runWeight=0;motionTime=0;renderedPose=idlePose(0);transitionPose=renderedPose;pace=0;gaitMix=0;recoverySpeed=1;
+  challenge=isDaily()?dailyChallenge(Date.now()):null;latest=null;
+  if(isDaily()){
+    mergeRecords();
+    input.setAttribute('autocorrect','off');
+    input.setAttribute('autocapitalize','none');
+  }else{
+    input.removeAttribute?.('autocorrect');
+    input.setAttribute('autocapitalize','off');
+  }
+  $('canvas-wrap').hidden=false;
+  $('result').hidden=true;$('dock').hidden=false;$('live-stats').hidden=false;$('share-text').hidden=true;text('copy-status','');
   levels=[makeLevel(0)];input.value='';input.disabled=paused;dirty=true;metadata();controls();stats();resumeStatus='Ready';status(paused?'Paused':resumeStatus);feedback();
 }
 function setPause(value){
@@ -169,8 +242,8 @@ function setPause(value){
   if(value){checkAccuracy();resumeStatus=$('state-label').textContent;}
   paused=value;lastTime=null;dirty=true;
   if(paused)status('Paused');else if(!checkAccuracy())status(resumeStatus);
-  input.disabled=paused||mode==='falling';stats();
-  if(!input.disabled)focusTyping();
+  input.disabled=paused||mode==='falling'||mode==='complete';stats();
+  if(!input.disabled)focusTyping();else if(!paused&&mode==='complete')$('result-heading').focus();
 }
 
 function line(points,color,weight){
@@ -227,7 +300,7 @@ function frame(now){
     cameraX=mix(cameraX,Math.max(0,runnerX-width*.29),ease(8,dt));keepTargetVisible();
     cameraY=reducedMotion?level*LEVEL_HEIGHT:mix(cameraY,runnerY-floorY,ease(5.5,dt));
     particles.forEach(p=>{p.age+=dt;p.vy+=650*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;});particles=particles.filter(p=>p.age<1.4);
-    if(now-lastStats>500){stats();lastStats=now;}
+    if(now-lastStats>500){refreshReadyDaily();stats();lastStats=now;}
   }
   if(!paused||dirty){draw();dirty=false;}requestAnimationFrame(frame);
 }
@@ -247,31 +320,44 @@ function closeMenu(){
   pending=null;$('page').inert=false;dialog.close();setPause(alreadyPaused);if(alreadyPaused)$('settings').focus({preventScroll:true});
 }
 function apply(kind,value){
-  if(kind==='game'){gameMode=value;save('game',value);}else if(kind==='rule'){streakMode=value;save('rule',value);}reset();
+  if(kind==='game'){
+    gameMode=value;
+    if(!isDaily())save('game',value);
+    if(globalThis.location?.href&&globalThis.history?.replaceState){
+      try{
+        const url=new URL(globalThis.location.href);
+        if(isDaily())url.searchParams.set('mode','daily');else if(url.searchParams.get('mode')==='daily')url.searchParams.delete('mode');
+        globalThis.history.replaceState(null,'',url);
+      }catch{}
+    }
+  }else if(kind==='rule'){streakMode=value;save('rule',value);}reset();
 }
 function requestChange(kind,value,invoker){
-  if(kind==='game'&&value===gameMode||kind==='rule'&&value===streakMode)return;
-  if(!started&&kind!=='restart'){apply(kind,value);return;}
+  if(kind==='game'&&value===gameMode||kind==='rule'&&(isDaily()||value===streakMode))return;
+  if((!started||mode==='complete')&&kind!=='restart'){apply(kind,value);return;}
   controls();pending={kind,value,invoker};
   const title=kind==='rule'?'Change fall rule?':kind==='game'?'Change game?':'Restart session?';
-  const destination=(kind==='game'?value:gameMode)==='words'?'a fresh batch':'story 01';
+  const nextGame=kind==='game'?value:gameMode;
+  const destination=nextGame==='daily'?'today’s Daily Story':nextGame==='words'?'a fresh batch':'story 01';
   text('loss',`This restarts your session at ${destination}. Your best WPM is kept.`);
   text('confirm',kind==='rule'?'Change rule and restart':kind==='game'?'Change game and restart':'Restart session');showView('confirm',title,'cancel');
 }
 function back(){
-  if(view==='settings'){closeMenu();return;}const invoker=pending?.invoker||'help';pending=null;showView('settings','Settings',invoker);
+  if(view==='settings'){closeMenu();return;}
+  if(pending?.invoker==='daily'){closeMenu();return;}
+  const invoker=pending?.invoker||'help';pending=null;showView('settings','Settings',invoker);
 }
 function menuKey(e){
   if(e.key==='Escape'){if(e.isComposing)return;e.preventDefault();if(!e.repeat){if(dialog.open)back();else openMenu();}return;}
   if(!dialog.open){
-    if(e.key==='Tab'&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing){
+    if(mode!=='complete'&&(!isDaily()||document.activeElement===input)&&e.key==='Tab'&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing){
       e.preventDefault();if(!e.repeat){apply('restart');if(!input.disabled)focusTyping();}
     }
     return;
   }
   if(e.repeat&&(e.key==='Enter'||e.key===' ')){e.preventDefault();return;}
-  if(e.key!=='Tab')return;
-  const items=Array.from($(view+'-view').querySelectorAll('button,input')).filter(el=>!el.disabled&&(el.type!=='radio'||el.checked));
+  if(e.key!=='Tab'||isDaily())return;
+  const items=Array.from($(view+'-view').querySelectorAll('button,input,a[href]')).filter(el=>!el.disabled&&(el.type!=='radio'||el.checked));
   if(!items.length)return;
   const active=document.activeElement;
   const index=items.findIndex(el=>el===active||(active?.type==='radio'&&el.type==='radio'&&el.name===active.name));
@@ -282,6 +368,14 @@ input.addEventListener('input',onInput);
 input.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.isComposing){e.preventDefault();if(!e.repeat)commit();}});
 input.addEventListener('paste',e=>{e.preventDefault();feedback('Type the word instead of pasting it.','warn');});
 $('canvas-wrap').addEventListener('click',()=>{if(!input.disabled)focusTyping();});
+$('daily').addEventListener('click',()=>{
+  if(isDaily()){if(mode==='complete')$('result-heading').focus();else if(!input.disabled)focusTyping();return;}
+  if(started)openMenu();
+  requestChange('game','daily','daily');if(!dialog.open)focusTyping();
+});
+$('daily-mode').addEventListener('click',e=>{e?.preventDefault();requestChange('game','daily','daily-mode');});
+$('copy-result').addEventListener('click',copyResult);
+$('play-again').addEventListener('click',()=>{if(mode==='complete'){reset();focusTyping();}});
 $('settings').addEventListener('click',openMenu);$('resume').addEventListener('click',closeMenu);
 $('help').addEventListener('click',()=>showView('help','How to play','back'));
 $('back').addEventListener('click',back);$('cancel').addEventListener('click',back);
@@ -293,7 +387,7 @@ for(const [id,kind,value] of [['story-mode','game','story'],['words-mode','game'
 $('minimum-accuracy').addEventListener('input',setMinimumAccuracy);
 $('sound').addEventListener('change',()=>{soundEnabled=$('sound').checked;save('sound',soundEnabled);controls();tone(440,.15);});
 document.addEventListener('keydown',menuKey);dialog.addEventListener('cancel',e=>{e.preventDefault();back();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&started&&!dialog.open)openMenu();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&started&&mode!=='complete'&&!dialog.open)openMenu();else if(!document.hidden)refreshReadyDaily();});
 const viewport=globalThis.visualViewport;
 if(viewport){const fit=()=>document.documentElement.style.setProperty('--viewport',`${viewport.height}px`);fit();viewport.addEventListener('resize',fit);}
 size();reset();new ResizeObserver(size).observe(canvas);document.fonts.ready.then(size);requestAnimationFrame(frame);

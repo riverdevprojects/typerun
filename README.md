@@ -15,6 +15,16 @@ Select **Next word** and type the underlined word. Space or Enter submits; Backs
 
 During play, press **Tab** to restart immediately or **Shift+Tab** to move focus backward. Press **Esc** or select **Settings** to pause. The same menu contains Game, Fall rule, Minimum accuracy, Sound, help and restart. In the menu, Tab moves between controls; arrow keys select radio options or adjust the slider. Esc backs out of help or cancels a confirmation. At Settings, Esc or **Resume game** returns to your partial word. Hiding the page during play also opens Settings; coming back does not restart the clock.
 
+### Daily Story
+
+Select **Daily Story**, choose **Daily** in Settings, or open `?mode=daily`. Everyone gets the same fable for each UTC date. The seven fables rotate weekly in order, starting with *The Hare and the Tortoise* on December 22, 2026. An untouched challenge refreshes at UTC midnight; once typing starts, that run keeps its original date until completion or restart.
+
+The passages are lightly adapted from Aesop’s fables in George Fyler Townsend’s translation ([Project Gutenberg, ebook 21](https://www.gutenberg.org/ebooks/21)). The display uses lowercase, straight quotes and apostrophes, and hyphens in place of long dashes. Capitalization is optional. Smart and straight quotation marks and apostrophes match, but missing or incorrect punctuation costs accuracy. Mistakes can trip the runner but never cause a fall. Tab restarts Daily only while the typing field has focus.
+
+Finish the fable to see accuracy first, followed by your streak and WPM. **Play again** allows unlimited retries. Only completed runs count: this browser keeps the best accuracy for each UTC date, breaking exact ties by WPM. An unfinished or worse retry cannot replace a best. Consecutive completed UTC dates build a streak; replaying a date does not add a day. Yesterday’s streak remains active until today ends. Records stay in local storage until cleared, or only on the current page if storage is unavailable. Daily does not change your practice best or fall settings.
+
+**Copy result** copies the latest run’s accuracy, streak, WPM, challenge and Daily link. If clipboard access is unavailable, select and copy the displayed text instead.
+
 ### Fall rules
 
 **Minimum accuracy** starts at 85%. Accuracy compares character positions in submitted words plus the letters currently typed. Missing and extra submitted letters count as errors. From the first keystroke of each story or batch, you have five active seconds to recover accuracy. After that, dropping below the minimum causes a fall, even mid-word or while idle. Meeting it exactly is safe. At 100% there is no grace; at 0% accuracy never causes a fall. Slider edits save immediately without restarting. A paused game enforces the new minimum on resume.
